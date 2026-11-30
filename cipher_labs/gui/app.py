@@ -5,7 +5,14 @@ import customtkinter as ctk
 
 from cipher_labs.core import (
     DEFAULT_WIDTH,
+    HASH_NAME,
+    DSAKey,
+    DSASignature,
     FileManager,
+    RSAKey,
+    RSASignature,
+    SignatureValidator,
+    message_digest,
     PoemCipher,
     RSACipher,
     SymmetricCipher,
@@ -14,10 +21,21 @@ from cipher_labs.core import (
     UniversalByteCaesarCipher,
     WordBookCipher,
 )
+from cipher_labs.core.signatures import examples as signature_examples
 from .cipher_selector import CipherSelector
-from .dialogs import AttackDialog, BookKeyDialog, RSAAttackDialog, RSAKeyDialog
+from .dialogs import AttackDialog, BookKeyDialog, DSAKeyDialog, RSAAttackDialog, RSAKeyDialog
 from .editor import Editor
-from .mode_info import BOOK_MODES, BOOK_POEM, CAESAR, MODE_INFO, RSA_MODES, SYMMETRIC_HINTS, parse_symmetric
+from .mode_info import (
+    BOOK_MODES,
+    BOOK_POEM,
+    CAESAR,
+    MODE_INFO,
+    RSA_MODES,
+    SIGNATURE_MODES,
+    SIGNATURE_RSA,
+    SYMMETRIC_HINTS,
+    parse_symmetric,
+)
 from .statusbar import StatusBar
 from .toolbar import build_binary_tools_bar, build_crypto_bar, build_file_toolbar
 from .utils import hide_hidden_files_in_dialogs, pick_monospace_font, scale_native_fonts
@@ -49,6 +67,7 @@ class CipherApp(ctk.CTk):
         self.book_width = DEFAULT_WIDTH
 
         self.rsa_key = None
+        self.dsa_key = None
 
         self._build_ui()
         self._bind_shortcuts()
@@ -71,12 +90,20 @@ class CipherApp(ctk.CTk):
         )
         file_toolbar.pack(fill="x", padx=8, pady=(4, 4))
 
-        (crypto_bar, self.key_label, self.key_entry, self.attack_btn,
-         self.book_btn, self.iv_holder, self.iv_entry) = build_crypto_bar(
+        crypto_bar = build_crypto_bar(
             self, on_encrypt=self.encrypt, on_decrypt=self.decrypt,
             on_attack=self.show_attack_dialog, on_book_key=self.show_key_dialog,
+            on_signature_example=self.load_signature_example,
         )
-        crypto_bar.pack(fill="x", padx=8, pady=(0, 4))
+        crypto_bar.frame.pack(fill="x", padx=8, pady=(0, 4))
+        self.crypto_bar_frame = crypto_bar.frame
+        self.key_label, self.key_entry = crypto_bar.key_label, crypto_bar.key_entry
+        self.book_btn, self.attack_btn = crypto_bar.key_button, crypto_bar.attack_btn
+        self.iv_holder, self.iv_entry = crypto_bar.iv_holder, crypto_bar.iv_entry
+        self.encrypt_btn, self.decrypt_btn = crypto_bar.encrypt_btn, crypto_bar.decrypt_btn
+        self.signature_holder = crypto_bar.signature_holder
+        self.signature_entry = crypto_bar.signature_entry
+        self.signature_format = crypto_bar.signature_format
 
         binary_bar, self.encrypt_file_btn, self.decrypt_file_btn = build_binary_tools_bar(
             self, on_encrypt_file=self.encrypt_file, on_decrypt_file=self.decrypt_file,
@@ -190,8 +217,11 @@ class CipherApp(ctk.CTk):
             AttackDialog(self)
 
     def show_key_dialog(self):
-        if self.cipher_selector.choice in RSA_MODES:
+        choice = self.cipher_selector.choice
+        if choice in RSA_MODES or choice == SIGNATURE_RSA:
             RSAKeyDialog(self, key=self.rsa_key, on_apply=self._set_rsa_key)
+        elif choice in SIGNATURE_MODES:
+            DSAKeyDialog(self, key=self.dsa_key, on_apply=self._set_dsa_key)
         else:
             self.show_book_key_dialog()
 
@@ -199,6 +229,11 @@ class CipherApp(ctk.CTk):
         self.rsa_key = key
         kind = "пару ключів" if key.has_private else "лише відкритий ключ"
         self._set_status(f"RSA: задано {kind}, n = {key.bits} біт")
+
+    def _set_dsa_key(self, key):
+        self.dsa_key = key
+        kind = "пару ключів" if key.has_private else "лише відкритий ключ"
+        self._set_status(f"DSA: задано {kind}, p = {key.bits} біт")
 
     def show_book_key_dialog(self):
         BookKeyDialog(
@@ -220,17 +255,29 @@ class CipherApp(ctk.CTk):
     def _on_mode_change(self, choice: str):
         is_book = choice in BOOK_MODES
         is_rsa = choice in RSA_MODES
+        is_signature = choice in SIGNATURE_MODES
         symmetric = parse_symmetric(choice)
+
+        if is_signature:
+            self.signature_holder.pack(fill="x", padx=8, pady=(0, 4), after=self.crypto_bar_frame)
+            self.encrypt_btn.configure(text="Підписати")
+            self.decrypt_btn.configure(text="Перевірити підпис")
+        else:
+            self.signature_holder.pack_forget()
+            self.encrypt_btn.configure(text="Зашифрувати")
+            self.decrypt_btn.configure(text="Розшифрувати")
 
         if symmetric and symmetric[1] != "ECB":
             self.iv_holder.pack(side="left", after=self.key_entry.master)
         else:
             self.iv_holder.pack_forget()
 
-        if is_book or is_rsa:
+        if is_book or is_rsa or is_signature:
             self.key_entry.pack_forget()
             self.book_btn.pack(side="left", padx=4, pady=6)
-            if is_rsa:
+            if is_signature:
+                self.book_btn.configure(text=f"Ключі {SIGNATURE_MODES[choice]}...")
+            elif is_rsa:
                 self.book_btn.configure(text="Ключі RSA...")
             else:
                 self.book_btn.configure(
@@ -252,6 +299,10 @@ class CipherApp(ctk.CTk):
         elif is_rsa:
             self.key_label.configure(text="Ключі задаються кнопкою:")
             self.attack_btn.configure(state="normal")
+
+        elif is_signature:
+            self.key_label.configure(text=f"Хеш {HASH_NAME}, ключі задаються кнопкою:")
+            self.attack_btn.configure(state="disabled")
 
         elif symmetric:
             label, key_example, iv_example = SYMMETRIC_HINTS[symmetric[0]]
@@ -322,10 +373,82 @@ class CipherApp(ctk.CTk):
         self._set_status(done_msg)
 
     def encrypt(self):
+        if self.cipher_selector.choice in SIGNATURE_MODES:
+            self.sign()
+            return
         self._run_cipher(is_encrypt=True, done_msg="Текст зашифровано")
 
     def decrypt(self):
+        if self.cipher_selector.choice in SIGNATURE_MODES:
+            self.verify_signature()
+            return
         self._run_cipher(is_encrypt=False, done_msg="Текст розшифровано")
+
+    # ЕЦП (ЛР8)
+    def _signature_context(self):
+        """Повертає (алгоритм, об'єкт підпису, ключ) для поточного режиму ЕЦП"""
+        algorithm = SIGNATURE_MODES[self.cipher_selector.choice]
+        if algorithm == "RSA":
+            return algorithm, RSASignature(), self.rsa_key
+        return algorithm, DSASignature(), self.dsa_key
+
+    def sign(self):
+        algorithm, signer, key = self._signature_context()
+        text = self.editor.get_text()
+        try:
+            signature = signer.sign(text, key)
+        except (ValueError, TypeError) as err:
+            messagebox.showerror("Помилка", str(err))
+            return
+
+        fmt = "hex" if self.signature_format.get() == "Hex" else "base64"
+        self.signature_entry.delete(0, "end")
+        self.signature_entry.insert(0, SignatureValidator.format_signature(signature, fmt))
+        digest = message_digest(text).hex().upper()
+        self._set_status(f"Підпис {algorithm} сформовано ({len(signature)} байт). {HASH_NAME}: {digest}")
+
+    def verify_signature(self):
+        algorithm, signer, key = self._signature_context()
+        text = self.editor.get_text()
+        try:
+            valid = signer.verify(text, self.signature_entry.get(), key)
+            digest = message_digest(text).hex().upper()
+        except (ValueError, TypeError) as err:
+            messagebox.showerror("Помилка", str(err))
+            return
+
+        details = f"Алгоритм: {algorithm}, {HASH_NAME}\n{HASH_NAME} повідомлення:\n{digest}"
+        if valid:
+            self._set_status(f"Підпис {algorithm} дійсний")
+            messagebox.showinfo("Перевірка підпису", f"Підпис ДІЙСНИЙ (True).\n\n{details}")
+        else:
+            self._set_status(f"Підпис {algorithm} НЕ дійсний")
+            messagebox.showwarning(
+                "Перевірка підпису",
+                "Підпис НЕ дійсний (False).\n\nПовідомлення змінено після підписування, "
+                f"або підпис створено іншим ключем.\n\n{details}",
+            )
+
+    def load_signature_example(self):
+        """Дані з методички: повідомлення 'Hello world!', ключ і підпис, згенеровані в .NET"""
+        if not self._confirm_discard():
+            return
+        algorithm = SIGNATURE_MODES[self.cipher_selector.choice]
+        if algorithm == "RSA":
+            self.rsa_key = RSAKey.from_xml(signature_examples.RSA_EXAMPLE_KEY_XML)
+            signature = signature_examples.RSA_EXAMPLE_SIGNATURE_BASE64
+        else:
+            self.dsa_key = DSAKey.from_xml(signature_examples.DSA_EXAMPLE_KEY_XML)
+            signature = signature_examples.DSA_EXAMPLE_SIGNATURE_BASE64
+
+        self.current_file = None
+        self.editor.set_text(signature_examples.EXAMPLE_MESSAGE)
+        self.signature_entry.delete(0, "end")
+        self.signature_entry.insert(0, signature)
+        self._update_title()
+        self._set_status(
+            f"Завантажено приклад {algorithm} з методички: натисніть «Перевірити підпис»"
+        )
 
     def _process_file(self, action, done_word: str, suggested_suffix: str = "", strip_suffix: str = ""):
         src_path = filedialog.askopenfilename(filetypes=ANY_FILE_TYPES)

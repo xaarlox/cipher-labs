@@ -91,7 +91,7 @@ class RSAKeyDialog(ctk.CTkToplevel):
         ).pack(side="left", padx=4)
 
     def _build_import_section(self):
-        row = self._section("3. Відкритий ключ іншої сторони (для шифрування повідомлення їй)")
+        row = self._section("3. Відкритий ключ іншої сторони (для шифрування їй або перевірки її підпису)")
         self.public_entry = self._entry(row, "(e, n):", 360, placeholder="Наприклад: 17, 3233")
         ctk.CTkButton(row, text="Імпортувати", width=130, command=self._import_public).pack(side="left", padx=8)
         ctk.CTkButton(row, text="З файлу XML...", width=140, command=self._import_xml).pack(side="left", padx=4)

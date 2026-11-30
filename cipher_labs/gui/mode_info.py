@@ -107,3 +107,24 @@ for _choice in RSA_MODES:
         "supports_binary_files": False,
         "about": _RSA_ABOUT,
     }
+
+SIGNATURE_RSA = "ЕЦП (RSA)"
+SIGNATURE_DSA = "ЕЦП (DSA)"
+SIGNATURE_MODES = {SIGNATURE_RSA: "RSA", SIGNATURE_DSA: "DSA"}
+
+_SIGNATURE_ABOUT = (
+    "Лабораторна робота №8. Електронно-цифровий підпис на основі RSA\n"
+    "(додатково – ЕЦП за алгоритмом DSA)\n\n"
+    "Курс: 4\n"
+    "Група: ТВ-33\n"
+    "ПІБ: Федоренко Валерія Андріївна\n"
+    "GitHub: xaarlox\n"
+    "Версія: 8.0"
+)
+
+for _choice, _algorithm in SIGNATURE_MODES.items():
+    MODE_INFO[_choice] = {
+        "title_suffix": f"ЕЦП {_algorithm}, SHA-1",
+        "supports_binary_files": False,
+        "about": _SIGNATURE_ABOUT,
+    }

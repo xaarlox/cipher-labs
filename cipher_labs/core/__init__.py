@@ -29,6 +29,17 @@ from .ciphers import (
     DEFAULT_KEY_BITS,
     DEFAULT_PUBLIC_EXPONENT
 )
+from .signatures import (
+    HASH_NAME,
+    DEFAULT_DSA_BITS,
+    DSA_KEY_SIZES,
+    DSAKey,
+    DSASignature,
+    RSASignature,
+    SignatureValidator,
+    generate_dsa_key,
+    message_digest,
+)
 
 __all__ = [
     "BaseCipher",
@@ -60,4 +71,13 @@ __all__ = [
     "parse_public_key",
     "DEFAULT_KEY_BITS",
     "DEFAULT_PUBLIC_EXPONENT",
+    "HASH_NAME",
+    "DEFAULT_DSA_BITS",
+    "DSA_KEY_SIZES",
+    "DSAKey",
+    "DSASignature",
+    "RSASignature",
+    "SignatureValidator",
+    "generate_dsa_key",
+    "message_digest",
 ]
